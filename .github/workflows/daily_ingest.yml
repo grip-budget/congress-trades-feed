@@ -1,0 +1,84 @@
+name: Daily Congressional Trades Ingest
+
+on:
+  schedule:
+    # Daily at 12:00 UTC (7:00 AM EST / 8:00 AM EDT)
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+    inputs:
+      years:
+        description: "Comma-separated years or range (e.g. '2025,2026'). Empty defaults to prior+current year."
+        required: false
+        default: ""
+      chamber:
+        description: "Chamber to ingest (house or all)"
+        required: false
+        default: "house"
+      reprocess_errors:
+        description: "Retry previously failed/scanned filings"
+        required: false
+        type: boolean
+        default: false
+      refresh_legislators:
+        description: "Refresh legislator party/state lookup table"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-congress-ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout private repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install package
+        run: uv venv && uv pip install -e .
+
+      - name: Run incremental PTR ingest and Sheets export
+        env:
+          INPUT_YEARS: ${{ github.event.inputs.years }}
+          INPUT_CHAMBER: ${{ github.event.inputs.chamber || 'house' }}
+          INPUT_REPROCESS: ${{ github.event.inputs.reprocess_errors || 'false' }}
+          INPUT_REFRESH_LEG: ${{ github.event.inputs.refresh_legislators || 'false' }}
+        run: |
+          args=(ingest --chamber "${INPUT_CHAMBER}")
+          if [ -n "${INPUT_YEARS}" ]; then
+            args+=(--years "${INPUT_YEARS}")
+          fi
+          if [ "${INPUT_REPROCESS}" = "true" ]; then
+            args+=(--reprocess-errors)
+          fi
+          if [ "${INPUT_REFRESH_LEG}" = "true" ]; then
+            args+=(--refresh-legislators)
+          fi
+          uv run congress-trades "${args[@]}"
+
+      - name: Commit and push updated CSVs and state manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add data/
+          if git diff --staged --quiet; then
+            echo "No data changes to commit."
+            exit 0
+          fi
+
+          git commit -m "chore(data): daily congressional PTR sync ($(date -u +%Y-%m-%d))"
+          git push

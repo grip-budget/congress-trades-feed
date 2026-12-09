@@ -1,0 +1,49 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 838 >>
+stream
+BT
+/F1 9 Tf
+36 760 Td
+13 TL
+(PERIODIC TRANSACTION REPORT) Tj
+T* (Clerk of the House of Representatives) Tj
+T* (Name: Hon. Dan Crenshaw) Tj
+T* (State/District: TX02) Tj
+T* (ID Owner Asset Transaction Type Date Notification Date Amount) Tj
+T* (SP Apple Inc. - Common Stock \(AAPL\) [ST] P 01/15/2026 01/20/2026 $15,001 - $50,000) Tj
+T* (F S : New) Tj
+T* (JT Microsoft Corporation \(MSFT\) [ST] S \(partial\) 01/18/2026 01/22/2026 $50,001 - $100,000) Tj
+T* (F S : New) Tj
+T* (NVIDIA Corporation \(NVDA\) [ST] P 01/25/2026 02/01/2026 $1,001 - $15,000) Tj
+T* (NVIDIA Corporation \(NVDA\) [ST] P 01/25/2026 02/01/2026 $1,001 - $15,000) Tj
+T* (California State General Obligation Municipal Bond [MN] P 01/28/2026 02/05/2026 $100,001 - $250,000) Tj
+T* (Summit Private Equity Partners, L.P. [HN] P 01/29/2026 02/06/2026 $250,001 - $500,000) Tj
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000311 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1199
+%%EOF

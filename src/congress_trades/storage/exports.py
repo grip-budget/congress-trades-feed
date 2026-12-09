@@ -1,0 +1,199 @@
+"""Sheets-ready rolling 12-month export and per-ticker 30/90/365-day summary rollup."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from congress_trades.models import (
+    TICKER_SUMMARY_CSV_COLUMNS,
+    TRADE_CSV_COLUMNS,
+    AssetType,
+    TickerStatus,
+    TickerSummaryRecord,
+    TradeRecord,
+    TransactionType,
+)
+from congress_trades.storage.archive import load_all_archive_trades, trade_sort_key, write_csv_rows
+
+_SELL_TYPES: frozenset[TransactionType] = frozenset(
+    {TransactionType.SALE_FULL, TransactionType.SALE_PARTIAL}
+)
+
+
+def build_recent_trades(
+    trades: list[TradeRecord],
+    *,
+    as_of_date: date,
+    lookback_days: int = 365,
+) -> list[TradeRecord]:
+    """Filter trades whose disclosure_date or transaction_date falls in the rolling window."""
+    cutoff = as_of_date - timedelta(days=lookback_days)
+    recent = [
+        t
+        for t in trades
+        if t.disclosure_date >= cutoff
+        or (t.transaction_date is not None and t.transaction_date >= cutoff)
+    ]
+    return sorted(recent, key=trade_sort_key)
+
+
+def _pick_primary_asset_type(trades: list[TradeRecord]) -> AssetType:
+    non_option_counts: Counter[AssetType] = Counter(
+        t.asset_type for t in trades if t.asset_type != AssetType.OPTION
+    )
+    if non_option_counts:
+        return sorted(non_option_counts.items(), key=lambda kv: (-kv[1], kv[0].value))[0][0]
+    all_counts: Counter[AssetType] = Counter(t.asset_type for t in trades)
+    return sorted(all_counts.items(), key=lambda kv: (-kv[1], kv[0].value))[0][0]
+
+
+def build_ticker_summary(
+    trades: list[TradeRecord],
+    *,
+    as_of_date: date,
+) -> list[TickerSummaryRecord]:
+    """Aggregate valid-ticker activity across rolling 30/90/365-day windows."""
+    cutoff_30 = as_of_date - timedelta(days=30)
+    cutoff_90 = as_of_date - timedelta(days=90)
+    cutoff_365 = as_of_date - timedelta(days=365)
+
+    by_ticker: dict[str, list[TradeRecord]] = defaultdict(list)
+    for trade in trades:
+        if trade.ticker_status != TickerStatus.VALID or not trade.ticker:
+            continue
+        anchor = trade.transaction_date or trade.disclosure_date
+        if anchor < cutoff_365:
+            continue
+        by_ticker[trade.ticker].append(trade)
+
+    summaries: list[TickerSummaryRecord] = []
+    for ticker, group in by_ticker.items():
+        buy_30 = sell_30 = 0
+        buy_vol_30 = sell_vol_30 = 0.0
+        pol_30: set[str] = set()
+
+        buy_90 = sell_90 = 0
+        buy_vol_90 = sell_vol_90 = 0.0
+        pol_90: set[str] = set()
+
+        buy_365 = sell_365 = 0
+        buy_vol_365 = sell_vol_365 = 0.0
+        option_count_365 = 0
+        pol_365: set[str] = set()
+        buyers_365: set[str] = set()
+        sellers_365: set[str] = set()
+
+        latest_tx: date | None = None
+        latest_disc = group[0].disclosure_date
+
+        for t in group:
+            anchor = t.transaction_date or t.disclosure_date
+            vol = t.amount_midpoint or 0.0
+            is_buy = t.transaction_type == TransactionType.PURCHASE
+            is_sell = t.transaction_type in _SELL_TYPES
+
+            if t.disclosure_date > latest_disc:
+                latest_disc = t.disclosure_date
+            if t.transaction_date is not None and (
+                latest_tx is None or t.transaction_date > latest_tx
+            ):
+                latest_tx = t.transaction_date
+
+            # 365-day metrics (all rows in group already satisfy anchor >= cutoff_365)
+            pol_365.add(t.politician_name)
+            if t.is_option:
+                option_count_365 += 1
+            if is_buy:
+                buy_365 += 1
+                buy_vol_365 += vol
+                buyers_365.add(t.politician_name)
+            elif is_sell:
+                sell_365 += 1
+                sell_vol_365 += vol
+                sellers_365.add(t.politician_name)
+
+            if anchor >= cutoff_90:
+                pol_90.add(t.politician_name)
+                if is_buy:
+                    buy_90 += 1
+                    buy_vol_90 += vol
+                elif is_sell:
+                    sell_90 += 1
+                    sell_vol_90 += vol
+
+            if anchor >= cutoff_30:
+                pol_30.add(t.politician_name)
+                if is_buy:
+                    buy_30 += 1
+                    buy_vol_30 += vol
+                elif is_sell:
+                    sell_30 += 1
+                    sell_vol_30 += vol
+
+        summaries.append(
+            TickerSummaryRecord(
+                ticker=ticker,
+                asset_type_primary=_pick_primary_asset_type(group),
+                trades_30d=buy_30 + sell_30,
+                buy_count_30d=buy_30,
+                sell_count_30d=sell_30,
+                net_volume_30d=round(buy_vol_30 - sell_vol_30, 2),
+                trades_90d=buy_90 + sell_90,
+                buy_count_90d=buy_90,
+                sell_count_90d=sell_90,
+                net_volume_90d=round(buy_vol_90 - sell_vol_90, 2),
+                trades_365d=buy_365 + sell_365,
+                buy_count_365d=buy_365,
+                sell_count_365d=sell_365,
+                buy_volume_365d=round(buy_vol_365, 2),
+                sell_volume_365d=round(sell_vol_365, 2),
+                net_volume_365d=round(buy_vol_365 - sell_vol_365, 2),
+                option_trade_count_365d=option_count_365,
+                unique_politicians_30d=len(pol_30),
+                unique_politicians_90d=len(pol_90),
+                unique_politicians_365d=len(pol_365),
+                unique_buyers_365d=len(buyers_365),
+                unique_sellers_365d=len(sellers_365),
+                latest_transaction_date=latest_tx,
+                latest_disclosure_date=latest_disc,
+                as_of_date=as_of_date,
+            )
+        )
+
+    summaries.sort(key=lambda s: (-s.trades_365d, s.ticker))
+    return summaries
+
+
+def write_sheets_exports(
+    *,
+    archive_dir: Path,
+    recent_export_path: Path,
+    ticker_summary_path: Path,
+    lookback_days: int = 365,
+    as_of_date: date | None = None,
+) -> tuple[int, int]:
+    """Rebuild both Google Sheets CSV exports from the yearly archive partitions."""
+    effective_date = as_of_date or datetime.now(UTC).date()
+    all_trades = load_all_archive_trades(archive_dir)
+
+    recent_trades = build_recent_trades(
+        all_trades,
+        as_of_date=effective_date,
+        lookback_days=lookback_days,
+    )
+    recent_count = write_csv_rows(
+        recent_export_path,
+        TRADE_CSV_COLUMNS,
+        (t.to_csv_row() for t in recent_trades),
+    )
+
+    summaries = build_ticker_summary(all_trades, as_of_date=effective_date)
+    summary_count = write_csv_rows(
+        ticker_summary_path,
+        TICKER_SUMMARY_CSV_COLUMNS,
+        (s.to_csv_row() for s in summaries),
+    )
+
+    return (recent_count, summary_count)

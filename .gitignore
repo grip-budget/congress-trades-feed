@@ -1,0 +1,40 @@
+# Ephemeral raw downloads & caches (never commit raw PDFs/XMLs/ZIPs/HTML)
+.cache/
+tmp/
+raw_downloads/
+*.pdf
+*.zip
+*.xml
+*.html
+
+# Allow curated tiny offline test fixtures only
+!tests/fixtures/
+!tests/fixtures/**
+
+# Secrets & environment files
+.env
+.env.*
+*.token
+*.pem
+*.key
+
+# Python tooling & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
