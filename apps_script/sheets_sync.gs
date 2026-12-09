@@ -1,10 +1,10 @@
 /**
- * Google Sheets Sync Layer for Public GitHub Repository (No PAT Required)
+ * Google Sheets Sync Layer for Public GitHub Repository
  *
  * Fetches strictly formatted UTF-8 CSV exports from GitHub and performs safe,
  * stateless overwrites of dedicated import tabs.
  *
- * Zero configuration is required for the public repository — defaults point to
+ * Zero configuration is required — defaults point to
  * grip-budget/congress-trades-feed (main).
  *
  * Optional Script Properties (Project Settings -> Script Properties):
@@ -13,7 +13,6 @@
  *   - GITHUB_BRANCH : Branch name (default: "main")
  *   - SYNC_MODE     : "all" (default) or "summary_only" (lightweight ~30k-cell mode
  *                     ideal for joining into an existing screener workbook)
- *   - GITHUB_PAT    : Optional; only needed if you fork this repo privately
  */
 
 const DEFAULTS = {
@@ -118,7 +117,7 @@ function runSync_(cfg, feeds) {
 }
 
 /**
- * Reads optional overrides from Script Properties; defaults work out of the box for public repos.
+ * Reads optional overrides from Script Properties; defaults work out of the box.
  */
 function getGitHubConfig_() {
   const props = PropertiesService.getScriptProperties();
@@ -127,13 +126,11 @@ function getGitHubConfig_() {
     repo: (props.getProperty("GITHUB_REPO") || DEFAULTS.repo).trim(),
     branch: (props.getProperty("GITHUB_BRANCH") || DEFAULTS.branch).trim(),
     syncMode: (props.getProperty("SYNC_MODE") || DEFAULTS.syncMode).trim().toLowerCase(),
-    pat: (props.getProperty("GITHUB_PAT") || "").trim(),
   };
 }
 
 /**
- * Fetches a raw CSV via raw.githubusercontent.com (avoids the 1 MB Contents API limit).
- * Sends an Authorization header only if GITHUB_PAT is explicitly configured.
+ * Fetches a raw CSV from raw.githubusercontent.com.
  */
 function fetchRepoCsv_(cfg, repoPath) {
   const url =
@@ -142,25 +139,19 @@ function fetchRepoCsv_(cfg, repoPath) {
     `/${encodeURIComponent(cfg.branch)}` +
     `/${repoPath}`;
 
-  const headers = {
-    Accept: "text/plain",
-    "User-Agent": "congress-trades-sheets-sync/1.0",
-  };
-  if (cfg.pat) {
-    headers.Authorization = `Bearer ${cfg.pat}`;
-  }
-
   const response = UrlFetchApp.fetch(url, {
     method: "get",
     muteHttpExceptions: true,
-    headers: headers,
+    headers: {
+      Accept: "text/plain",
+      "User-Agent": "congress-trades-sheets-sync/1.0",
+    },
   });
 
   const code = response.getResponseCode();
   if (code !== 200) {
     throw new Error(
-      `GitHub fetch failed for ${repoPath} (HTTP ${code}). ` +
-      `Verify repository visibility/path (or GITHUB_PAT if forked privately).`
+      `GitHub fetch failed for ${repoPath} (HTTP ${code}). Verify repository path and branch.`
     );
   }
   return response.getContentText("UTF-8");

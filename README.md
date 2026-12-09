@@ -67,9 +67,9 @@ It uses the built-in `GITHUB_TOKEN` with `permissions: contents: write` — no e
 
 ---
 
-## Google Sheets Integration (Public Repo — Zero Tokens Required)
+## Google Sheets Integration
 
-Because this repository is **public**, both CSV exports are directly accessible over HTTPS with no GitHub PAT or secret rotation needed:
+Both CSV exports are published directly over HTTPS from this public repository:
 
 - **Ticker Summary (~113 KB / ~1,200 rows):**
   `https://raw.githubusercontent.com/grip-budget/congress-trades-feed/main/data/congress_ticker_summary.csv`
@@ -94,7 +94,7 @@ Then join congressional activity against your ticker column with `XLOOKUP`:
 
 ### Option 2: Scheduled Apps Script Sync (`apps_script/sheets_sync.gs`) — Recommended for Full 12M Feed
 
-[`apps_script/sheets_sync.gs`](apps_script/sheets_sync.gs) fetches directly from `raw.githubusercontent.com`, validates headers before clearing tabs, applies clean date/number formatting, and writes a `_Sync_Status` audit tab — with **zero Script Properties or tokens required** for the public repo.
+[`apps_script/sheets_sync.gs`](apps_script/sheets_sync.gs) fetches directly from `raw.githubusercontent.com`, validates headers before clearing tabs, applies clean date/number formatting, and writes a `_Sync_Status` audit tab with zero configuration required.
 
 1. Open your Google Sheet → **Extensions → Apps Script**.
 2. Paste the contents of [`apps_script/sheets_sync.gs`](apps_script/sheets_sync.gs) into `Code.gs` and save.
@@ -111,4 +111,3 @@ You only need to configure Script Properties if you want to customize the defaul
 | `GITHUB_OWNER` | `grip-budget` | Override if syncing from a fork. |
 | `GITHUB_REPO` | `congress-trades-feed` | Override if syncing from a renamed fork. |
 | `GITHUB_BRANCH` | `main` | Override target branch. |
-| `GITHUB_PAT` | *(empty)* | Optional; only required if you fork this repository privately (fine-grained PAT with `Contents: Read-only`). |
