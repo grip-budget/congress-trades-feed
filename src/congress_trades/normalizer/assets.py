@@ -113,11 +113,16 @@ def _classify_asset_type(
     lowered = description.lower()
     code_lower = asset_code_raw.strip().lower()
 
-    # Keyword overrides for specific fixed-income, ETF, private-fund, and crypto instruments.
+    # Keyword overrides for specific instrument types.
     if any(k in lowered for k in ("call option", "put option", "stock option")) or (
         "option" in code_lower
     ):
         return AssetType.OPTION
+    if (
+        any(k in lowered for k in (" etf", "exchange traded fund", "ishares ", "spdr "))
+        or "etf" in code_lower
+    ):
+        return AssetType.ETF
     if any(
         k in lowered
         for k in (
@@ -194,11 +199,6 @@ def _classify_asset_type(
     ):
         return AssetType.PRIVATE_FUND
     if (
-        any(k in lowered for k in (" etf", "exchange traded fund", "ishares ", "spdr "))
-        or "etf" in code_lower
-    ):
-        return AssetType.ETF
-    if (
         any(k in lowered for k in ("mutual fund", "index fund", "money market"))
         or "mutual fund" in code_lower
     ):
@@ -221,18 +221,30 @@ def _is_valid_ticker(candidate: str) -> bool:
     return bool(_TICKER_RE.fullmatch(candidate))
 
 
-def _extract_ticker_from_description(description: str) -> tuple[str | None, bool]:
-    """Return (candidate_or_None, had_dirty_candidate) from parenthesized tokens."""
-    matches = _PAREN_TICKER_RE.findall(description)
-    if not matches:
-        return (None, False)
+_LEADING_TICKER_RE = re.compile(r"^([A-Z]{1,5}(?:[.-][A-Z]{1,2})?)\s*(?:-|\u2013|\u2014)\s+\S")
 
-    # Prefer the rightmost valid parenthesized ticker, as House format places
-    # "(TICKER)" right before "[ST]" / "[OP]" at the end of the asset name.
-    for raw_token in reversed(matches):
-        token = raw_token.strip().upper().lstrip("$")
-        if _is_valid_ticker(token):
-            return (token, False)
+
+def _extract_ticker_from_description(
+    description: str,
+    *,
+    allow_leading_ticker: bool = False,
+) -> tuple[str | None, bool]:
+    """Return (candidate_or_None, had_dirty_candidate) from description tokens."""
+    matches = _PAREN_TICKER_RE.findall(description)
+    if matches:
+        # Prefer the rightmost valid parenthesized ticker, as House format places
+        # "(TICKER)" right before "[ST]" / "[OP]" at the end of the asset name.
+        for raw_token in reversed(matches):
+            token = raw_token.strip().upper().lstrip("$")
+            if _is_valid_ticker(token):
+                return (token, False)
+
+    if allow_leading_ticker:
+        lead_match = _LEADING_TICKER_RE.match(description)
+        if lead_match:
+            token = lead_match.group(1).strip().upper()
+            if _is_valid_ticker(token):
+                return (token, False)
 
     # Check if any parenthesized token looks like a malformed ticker (not ordinary prose).
     for raw_token in reversed(matches):
@@ -275,7 +287,10 @@ def classify_and_extract_asset(
             cleaned_description=cleaned_desc,
         )
 
-    extracted, had_dirty = _extract_ticker_from_description(cleaned_desc)
+    extracted, had_dirty = _extract_ticker_from_description(
+        cleaned_desc,
+        allow_leading_ticker=asset_type in _PUBLIC_TICKER_ASSET_TYPES,
+    )
     if extracted is not None:
         return ParsedAsset(
             ticker=extracted,

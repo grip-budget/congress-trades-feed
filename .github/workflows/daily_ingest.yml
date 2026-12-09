@@ -11,9 +11,9 @@ on:
         required: false
         default: ""
       chamber:
-        description: "Chamber to ingest (house or all)"
+        description: "Chamber to ingest (house, senate, or all)"
         required: false
-        default: "house"
+        default: "all"
       reprocess_errors:
         description: "Retry previously failed/scanned filings"
         required: false
@@ -53,7 +53,7 @@ jobs:
       - name: Run incremental PTR ingest and Sheets export
         env:
           INPUT_YEARS: ${{ github.event.inputs.years }}
-          INPUT_CHAMBER: ${{ github.event.inputs.chamber || 'house' }}
+          INPUT_CHAMBER: ${{ github.event.inputs.chamber || 'all' }}
           INPUT_REPROCESS: ${{ github.event.inputs.reprocess_errors || 'false' }}
           INPUT_REFRESH_LEG: ${{ github.event.inputs.refresh_legislators || 'false' }}
         run: |

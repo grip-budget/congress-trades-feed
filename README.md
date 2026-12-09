@@ -4,8 +4,8 @@ Zero-paid-API Python data pipeline that ingests U.S. Congressional Periodic Tran
 
 ## Architecture Overview
 
-- **Phase 1 (Implemented):** U.S. House of Representatives (`disclosures-clerk.house.gov`) — downloads annual `{year}FD.zip` XML indexes, diffs `DocID`s against `data/state/processed_filings.json`, parses new PTR PDFs with `pdfplumber` (hybrid table + borderless line extraction), detects scanned/image-only PDFs, and enriches `party`/`state` via `unitedstates/congress-legislators`.
-- **Phase 2 (Planned):** U.S. Senate (`efdsearch.senate.gov`) — session/CSRF handshake, DataTables PTR queries, and HTML table parsing.
+- **Phase 1 (Implemented):** U.S. House of Representatives (`disclosures-clerk.house.gov`) — downloads annual `{year}FD.zip` XML indexes, diffs `DocID`s against `data/state/processed_filings.json`, parses new PTR PDFs with `pdfplumber` (hybrid text-line + table extraction), detects scanned/image-only PDFs, and enriches `party`/`state` via `unitedstates/congress-legislators`.
+- **Phase 2 (Implemented):** U.S. Senate (`efdsearch.senate.gov`) — handles terms-of-use session handshake & CSRF tokens, queries paginated DataTables PTR endpoints, parses HTML transaction tables (including embedded `<div class="text-muted">` option metadata and leading-ticker asset names), and routes scanned `/paper/` filings to `data/parse_errors.csv`.
 - **Phase 3 (Optional Extension):** Executive Branch (`oge.gov`) Form 278-T PDFs & optional OCR/local-LLM `FallbackExtractor` hook.
 
 ### Output Files (Committed to Git)
@@ -34,14 +34,18 @@ uv pip install -e ".[dev]"
 # 1. Refresh legislator party/state lookup (one-time or periodic)
 congress-trades refresh-legislators
 
-# 2. Run incremental House PTR ingest for 2025-2026
+# 2. Run incremental House + Senate PTR ingest for 2025-2026
+congress-trades ingest --chamber all --years 2025,2026
+
+# Or run a single chamber
 congress-trades ingest --chamber house --years 2025,2026
+congress-trades ingest --chamber senate --years 2025,2026
 
 # 3. Rebuild Sheets CSV exports offline from existing yearly archives
 congress-trades export --lookback-days 365
 
 # 4. Retry previously scanned/errored filings after parser improvements
-congress-trades ingest --chamber house --years 2025,2026 --reprocess-errors
+congress-trades ingest --chamber all --years 2025,2026 --reprocess-errors
 ```
 
 ### Development Checks

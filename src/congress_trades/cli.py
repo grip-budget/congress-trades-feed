@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import typer
 from congress_trades.config import PipelineConfig
 from congress_trades.connectors.base import SourceConnector
 from congress_trades.connectors.house import HouseConnector
+from congress_trades.connectors.senate import SenateConnector
 from congress_trades.legislators import refresh_legislators_lookup
 from congress_trades.runner import run_ingest
 from congress_trades.storage.exports import write_sheets_exports
@@ -42,9 +44,9 @@ def _parse_years(years_raw: str | None) -> list[int]:
 @app.command("ingest")
 def ingest_cmd(
     chamber: str = typer.Option(
-        "house",
+        "all",
         "--chamber",
-        help="Chamber(s) to ingest: house (Phase 1) or all.",
+        help="Chamber(s) to ingest: house, senate, or all.",
     ),
     years: str | None = typer.Option(
         None,
@@ -108,11 +110,16 @@ def ingest_cmd(
 
     target_years = _parse_years(years)
     selected = chamber.strip().lower()
-    if selected not in {"house", "all"}:
-        raise typer.BadParameter("Phase 1 supports --chamber house or --chamber all.")
+    if selected not in {"house", "senate", "all"}:
+        raise typer.BadParameter("Supported values for --chamber are: house, senate, all.")
 
-    with HouseConnector(config) as house:
-        connectors: list[SourceConnector] = [house]
+    with ExitStack() as stack:
+        connectors: list[SourceConnector] = []
+        if selected in {"house", "all"}:
+            connectors.append(stack.enter_context(HouseConnector(config)))
+        if selected in {"senate", "all"}:
+            connectors.append(stack.enter_context(SenateConnector(config)))
+
         stats = run_ingest(
             config=config,
             connectors=connectors,
