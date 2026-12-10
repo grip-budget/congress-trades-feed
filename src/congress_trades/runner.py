@@ -185,6 +185,7 @@ def run_ingest(
         ticker_summary_path=config.ticker_summary_path,
         lookback_days=config.lookback_days,
         as_of_date=as_of_date,
+        legislators=lookup,
     )
     stats.recent_export_rows = recent_count
     stats.summary_export_rows = summary_count

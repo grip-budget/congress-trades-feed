@@ -1,4 +1,4 @@
-"""End-to-end row normalization and deterministic trade_id generation."""
+"""End-to-end row normalization, cached-row enrichment, and deterministic trade_id generation."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from congress_trades.models import (
 )
 from congress_trades.normalizer.amounts import parse_amount_range
 from congress_trades.normalizer.assets import classify_and_extract_asset
+from congress_trades.normalizer.flags import derive_trade_flags
 from congress_trades.normalizer.options import extract_option_metadata
 
 _ALNUM_SPACE_RE = re.compile(r"[^a-z0-9]+")
@@ -107,6 +108,53 @@ def compute_trade_id(
     return hashlib.sha256(preimage.encode("utf-8")).hexdigest()[:16]
 
 
+def enrich_trade_record(
+    trade: TradeRecord,
+    legislators: LegislatorLookup | None = None,
+) -> TradeRecord:
+    """Re-apply canonical legislator metadata and DRIP/managed-account flags to a TradeRecord."""
+    flags = derive_trade_flags(trade.comment, trade.asset_description)
+
+    politician_name = canonicalize_display_name(trade.politician_name)
+    party = trade.party
+    state = trade.state
+    bioguide_id = trade.bioguide_id
+
+    if legislators is not None:
+        resolved = legislators.lookup_record(
+            trade.politician_name,
+            chamber=trade.chamber.value,
+            state_hint=trade.state,
+            party_hint=trade.party,
+        )
+        if resolved.matched:
+            politician_name = resolved.canonical_name
+            party = resolved.party or party
+            state = resolved.state or state
+            bioguide_id = resolved.bioguide_id or bioguide_id
+
+    if (
+        politician_name == trade.politician_name
+        and party == trade.party
+        and state == trade.state
+        and bioguide_id == trade.bioguide_id
+        and flags.is_drip == trade.is_drip
+        and flags.is_managed_account == trade.is_managed_account
+    ):
+        return trade
+
+    return trade.model_copy(
+        update={
+            "politician_name": politician_name,
+            "party": party,
+            "state": state,
+            "bioguide_id": bioguide_id,
+            "is_drip": flags.is_drip,
+            "is_managed_account": flags.is_managed_account,
+        }
+    )
+
+
 def normalize_filing_trades(
     filing: FilingMeta,
     raw_rows: list[RawTradeRow],
@@ -115,12 +163,18 @@ def normalize_filing_trades(
 ) -> list[TradeRecord]:
     """Normalize all raw trades in a single filing into canonical TradeRecords."""
     display_name = canonicalize_display_name(filing.politician_name)
+    bioguide_id = ""
     if legislators is not None:
-        party, state = legislators.lookup(
+        resolved = legislators.lookup_record(
             display_name,
+            chamber=filing.chamber.value,
             state_hint=filing.state_hint,
             party_hint=filing.party_hint,
         )
+        display_name = resolved.canonical_name
+        party = resolved.party
+        state = resolved.state
+        bioguide_id = resolved.bioguide_id
     else:
         party = filing.party_hint.strip().upper()[:1]
         state = filing.state_hint.strip().upper()[:2]
@@ -188,6 +242,7 @@ def normalize_filing_trades(
         cleaned_comment = " ".join(
             row.comment_raw.replace("\r", " ").replace("\n", " ").split()
         ).strip()
+        flags = derive_trade_flags(cleaned_comment, asset_info.cleaned_description)
 
         normalized.append(
             TradeRecord(
@@ -216,6 +271,9 @@ def normalize_filing_trades(
                 amount_midpoint=amount_info.amount_midpoint,
                 comment=cleaned_comment,
                 source_url=filing.source_url,
+                is_drip=flags.is_drip,
+                is_managed_account=flags.is_managed_account,
+                bioguide_id=bioguide_id,
             )
         )
 

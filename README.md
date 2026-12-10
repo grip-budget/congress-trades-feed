@@ -23,7 +23,7 @@ To keep daily GitHub Actions runs fast (seconds instead of re-downloading 2+ yea
 | File | Purpose |
 |---|---|
 | `data/archive/trades_{YYYY}.csv` | Full historical trade archive partitioned by `transaction_year` (fallback `disclosure_year`). |
-| `data/congress_trades_recent.csv` | Rolling `LOOKBACK_DAYS` (default **730 days / 2 years**) export filtered by `disclosure_date`, sorted `disclosure_date DESC, transaction_date DESC`. Columns **A–Y** strictly preserved. |
+| `data/congress_trades_recent.csv` | Rolling `LOOKBACK_DAYS` (default **730 days / 2 years**) export filtered by `disclosure_date`, sorted `disclosure_date DESC, transaction_date DESC`. Columns **A–Y** strictly preserved; columns **Z–AB** append `is_drip`, `is_managed_account`, and `bioguide_id`. |
 | `data/congress_ticker_summary.csv` | Pre-aggregated one-row-per-ticker rollup for `XLOOKUP` joins in Sheets. Columns **A–Y** strictly preserve 30/90/365-day metrics; columns **Z–AF** append 730-day metrics (`trades_730d`, `buy_count_730d`, `sell_count_730d`, `buy_volume_730d`, `sell_volume_730d`, `net_volume_730d`, `unique_politicians_730d`). |
 | `data/parse_errors.csv` | Audit log of scanned/image-only PDFs, paper filings, and parse/HTTP errors with direct `source_url` links. |
 | `data/state/processed_filings.json` | Incremental filing-level cache manifest preventing duplicate downloads and Git bloat. |

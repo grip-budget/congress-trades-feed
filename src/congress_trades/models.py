@@ -97,6 +97,10 @@ TRADE_CSV_COLUMNS: tuple[str, ...] = (
     "amount_midpoint",
     "comment",
     "source_url",
+    # Columns Z-AB (derived trade flags and canonical legislator ID)
+    "is_drip",
+    "is_managed_account",
+    "bioguide_id",
 )
 
 TICKER_SUMMARY_CSV_COLUMNS: tuple[str, ...] = (
@@ -235,6 +239,9 @@ class TradeRecord(BaseModel):
     amount_midpoint: float | None = None
     comment: str = ""
     source_url: str
+    is_drip: bool = False
+    is_managed_account: bool = False
+    bioguide_id: str = ""
 
     @property
     def partition_year(self) -> int:
@@ -272,6 +279,9 @@ class TradeRecord(BaseModel):
             "amount_midpoint": format_number(self.amount_midpoint),
             "comment": sanitize_sheet_text(self.comment),
             "source_url": self.source_url,
+            "is_drip": "TRUE" if self.is_drip else "FALSE",
+            "is_managed_account": "TRUE" if self.is_managed_account else "FALSE",
+            "bioguide_id": self.bioguide_id,
         }
 
     @classmethod
@@ -316,6 +326,9 @@ class TradeRecord(BaseModel):
             amount_midpoint=float(row["amount_midpoint"]) if row.get("amount_midpoint") else None,
             comment=row.get("comment", ""),
             source_url=row["source_url"],
+            is_drip=row.get("is_drip", "").upper() == "TRUE",
+            is_managed_account=row.get("is_managed_account", "").upper() == "TRUE",
+            bioguide_id=row.get("bioguide_id", ""),
         )
 
 

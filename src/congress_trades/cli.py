@@ -12,9 +12,10 @@ from congress_trades.config import PipelineConfig, overlapping_years
 from congress_trades.connectors.base import SourceConnector
 from congress_trades.connectors.house import HouseConnector
 from congress_trades.connectors.senate import SenateConnector
-from congress_trades.legislators import refresh_legislators_lookup
+from congress_trades.legislators import LegislatorLookup, refresh_legislators_lookup
 from congress_trades.runner import run_ingest
-from congress_trades.storage.exports import write_sheets_exports
+from congress_trades.storage.archive import load_trades_csv
+from congress_trades.storage.exports import find_missing_metadata_warnings, write_sheets_exports
 
 app = typer.Typer(
     name="congress-trades",
@@ -175,6 +176,8 @@ def ingest_cmd(
         f"errors={stats.error_filings} new_trades={stats.new_trades} "
         f"recent_rows={stats.recent_export_rows} summary_tickers={stats.summary_export_rows}"
     )
+    for warning in find_missing_metadata_warnings(load_trades_csv(config.recent_export_path)):
+        typer.echo(f"WARNING: {warning}", err=True)
 
 
 @app.command("export")
@@ -191,14 +194,20 @@ def export_cmd(
     as_of: str | None = typer.Option(
         None, "--as-of", help="Override UTC reference date (YYYY-MM-DD)."
     ),
+    rewrite_archive: bool = typer.Option(
+        False,
+        "--rewrite-archive",
+        help="Also persist re-enriched metadata/flags back into data/archive/trades_*.csv.",
+    ),
 ) -> None:
-    """Rebuild Sheets CSV exports purely from existing yearly archives (offline)."""
+    """Re-apply legislator & flag enrichment and rebuild Sheets CSV exports offline."""
     config = PipelineConfig()
     if data_dir is not None:
         config.data_dir = data_dir
     if lookback_days is not None:
         config.lookback_days = lookback_days
 
+    lookup = LegislatorLookup.load(config.legislators_lookup_path)
     as_of_date = date.fromisoformat(as_of) if as_of else None
     recent_count, summary_count = write_sheets_exports(
         archive_dir=config.archive_dir,
@@ -206,11 +215,15 @@ def export_cmd(
         ticker_summary_path=config.ticker_summary_path,
         lookback_days=config.lookback_days,
         as_of_date=as_of_date,
+        legislators=lookup,
+        rewrite_archive=rewrite_archive,
     )
     typer.echo(
         f"Exports rebuilt | lookback_days={config.lookback_days} "
         f"recent_rows={recent_count} summary_tickers={summary_count}"
     )
+    for warning in find_missing_metadata_warnings(load_trades_csv(config.recent_export_path)):
+        typer.echo(f"WARNING: {warning}", err=True)
 
 
 @app.command("refresh-legislators")

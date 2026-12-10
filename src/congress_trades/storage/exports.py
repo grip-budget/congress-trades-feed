@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from congress_trades.config import DEFAULT_LOOKBACK_DAYS
+from congress_trades.legislators import LegislatorLookup
 from congress_trades.models import (
     TICKER_SUMMARY_CSV_COLUMNS,
     TRADE_CSV_COLUMNS,
@@ -16,7 +18,15 @@ from congress_trades.models import (
     TradeRecord,
     TransactionType,
 )
-from congress_trades.storage.archive import load_all_archive_trades, trade_sort_key, write_csv_rows
+from congress_trades.normalizer.pipeline import enrich_trade_record
+from congress_trades.storage.archive import (
+    load_all_archive_trades,
+    trade_sort_key,
+    upsert_archive_trades,
+    write_csv_rows,
+)
+
+logger = logging.getLogger(__name__)
 
 _SELL_TYPES: frozenset[TransactionType] = frozenset(
     {TransactionType.SALE_FULL, TransactionType.SALE_PARTIAL}
@@ -184,6 +194,34 @@ def build_ticker_summary(
     return summaries
 
 
+def find_missing_metadata_warnings(trades: list[TradeRecord]) -> list[str]:
+    """Return human-readable validation warnings for any rows missing party or state."""
+    missing_party: Counter[tuple[str, str, str]] = Counter()
+    missing_state: Counter[tuple[str, str, str]] = Counter()
+    for t in trades:
+        if not t.party:
+            missing_party[(t.politician_name, t.chamber.value, t.state)] += 1
+        if not t.state:
+            missing_state[(t.politician_name, t.chamber.value, t.party)] += 1
+
+    warnings: list[str] = []
+    if missing_party:
+        total = sum(missing_party.values())
+        details = ", ".join(
+            f"{name} ({chamber}/{state or '??'}: {cnt})"
+            for (name, chamber, state), cnt in missing_party.most_common()
+        )
+        warnings.append(f"Blank party on {total} row(s): {details}")
+    if missing_state:
+        total = sum(missing_state.values())
+        details = ", ".join(
+            f"{name} ({chamber}/{party or '?'}: {cnt})"
+            for (name, chamber, party), cnt in missing_state.most_common()
+        )
+        warnings.append(f"Blank state on {total} row(s): {details}")
+    return warnings
+
+
 def write_sheets_exports(
     *,
     archive_dir: Path,
@@ -191,16 +229,25 @@ def write_sheets_exports(
     ticker_summary_path: Path,
     lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     as_of_date: date | None = None,
+    legislators: LegislatorLookup | None = None,
+    rewrite_archive: bool = False,
 ) -> tuple[int, int]:
-    """Rebuild both Google Sheets CSV exports from the yearly archive partitions."""
+    """Enrich cached archive trades and rebuild both Google Sheets CSV exports."""
     effective_date = as_of_date or datetime.now(UTC).date()
-    all_trades = load_all_archive_trades(archive_dir)
+    loaded_trades = load_all_archive_trades(archive_dir)
+    all_trades = [enrich_trade_record(t, legislators=legislators) for t in loaded_trades]
+
+    if rewrite_archive and all_trades:
+        upsert_archive_trades(archive_dir, all_trades)
 
     recent_trades = build_recent_trades(
         all_trades,
         as_of_date=effective_date,
         lookback_days=lookback_days,
     )
+    for msg in find_missing_metadata_warnings(recent_trades):
+        logger.warning("Post-build metadata validation warning: %s", msg)
+
     recent_count = write_csv_rows(
         recent_export_path,
         TRADE_CSV_COLUMNS,

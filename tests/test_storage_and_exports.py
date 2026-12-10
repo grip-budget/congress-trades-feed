@@ -126,7 +126,8 @@ def test_overlapping_years_730d_default() -> None:
 
 
 def test_schema_columns_a_to_y_strictly_preserved() -> None:
-    assert TRADE_CSV_COLUMNS == EXPECTED_TRADES_A_TO_Y
+    assert TRADE_CSV_COLUMNS[:25] == EXPECTED_TRADES_A_TO_Y
+    assert TRADE_CSV_COLUMNS[25:] == ("is_drip", "is_managed_account", "bioguide_id")
     assert TICKER_SUMMARY_CSV_COLUMNS[:25] == EXPECTED_SUMMARY_A_TO_Y
     assert TICKER_SUMMARY_CSV_COLUMNS[25:] == (
         "trades_730d",
@@ -288,7 +289,8 @@ def test_archive_partitioning_730d_export_and_strict_30_90_365_730_rollups(tmp_p
 
     with recent_path.open("r", encoding="utf-8") as fh:
         header = next(csv.reader(fh))
-        assert tuple(header) == EXPECTED_TRADES_A_TO_Y
+        assert tuple(header) == TRADE_CSV_COLUMNS
+        assert tuple(header[:25]) == EXPECTED_TRADES_A_TO_Y
 
     with summary_path.open("r", encoding="utf-8") as fh:
         header = next(csv.reader(fh))
