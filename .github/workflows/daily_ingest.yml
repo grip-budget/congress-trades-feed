@@ -6,16 +6,25 @@ on:
     - cron: "0 12 * * *"
   workflow_dispatch:
     inputs:
-      years:
-        description: "Comma-separated years or range (e.g. '2025,2026'). Empty defaults to prior+current year."
+      lookback_days:
+        description: "Rolling lookback window in days (default: 730)"
         required: false
-        default: ""
+        default: "730"
+      full_refresh:
+        description: "Force full re-download and re-parse of all filings in scope"
+        required: false
+        type: boolean
+        default: false
       chamber:
         description: "Chamber to ingest (house, senate, or all)"
         required: false
         default: "all"
+      years:
+        description: "Optional explicit years/range (e.g. '2024-2026'). Leave empty to auto-cover lookback_days."
+        required: false
+        default: ""
       reprocess_errors:
-        description: "Retry previously failed/scanned filings"
+        description: "Retry previously skipped scanned_pdf/paper_filing/empty_tables filings"
         required: false
         type: boolean
         default: false
@@ -35,6 +44,8 @@ concurrency:
 jobs:
   ingest:
     runs-on: ubuntu-latest
+    # Generous timeout for initial 2-year backfill or manual full_refresh; daily cached runs finish in seconds.
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -52,14 +63,19 @@ jobs:
 
       - name: Run incremental PTR ingest and Sheets export
         env:
+          LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '730' }}
+          FULL_REFRESH: ${{ github.event.inputs.full_refresh || 'false' }}
           INPUT_YEARS: ${{ github.event.inputs.years }}
           INPUT_CHAMBER: ${{ github.event.inputs.chamber || 'all' }}
           INPUT_REPROCESS: ${{ github.event.inputs.reprocess_errors || 'false' }}
           INPUT_REFRESH_LEG: ${{ github.event.inputs.refresh_legislators || 'false' }}
         run: |
-          args=(ingest --chamber "${INPUT_CHAMBER}")
+          args=(ingest --chamber "${INPUT_CHAMBER}" --lookback-days "${LOOKBACK_DAYS}")
           if [ -n "${INPUT_YEARS}" ]; then
             args+=(--years "${INPUT_YEARS}")
+          fi
+          if [ "${FULL_REFRESH}" = "true" ]; then
+            args+=(--full-refresh)
           fi
           if [ "${INPUT_REPROCESS}" = "true" ]; then
             args+=(--reprocess-errors)
@@ -69,7 +85,7 @@ jobs:
           fi
           uv run congress-trades "${args[@]}"
 
-      - name: Commit and push updated CSVs and state manifest
+      - name: Commit and push updated CSVs and incremental filing cache
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -1,4 +1,4 @@
-"""Sheets-ready rolling 12-month export and per-ticker 30/90/365-day summary rollup."""
+"""Sheets-ready rolling multi-year export and per-ticker 30/90/365/730-day summary rollup."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from congress_trades.config import DEFAULT_LOOKBACK_DAYS
 from congress_trades.models import (
     TICKER_SUMMARY_CSV_COLUMNS,
     TRADE_CSV_COLUMNS,
@@ -26,16 +27,11 @@ def build_recent_trades(
     trades: list[TradeRecord],
     *,
     as_of_date: date,
-    lookback_days: int = 365,
+    lookback_days: int = DEFAULT_LOOKBACK_DAYS,
 ) -> list[TradeRecord]:
-    """Filter trades whose disclosure_date or transaction_date falls in the rolling window."""
+    """Filter trades whose disclosure_date falls within [as_of_date - lookback_days, as_of_date]."""
     cutoff = as_of_date - timedelta(days=lookback_days)
-    recent = [
-        t
-        for t in trades
-        if t.disclosure_date >= cutoff
-        or (t.transaction_date is not None and t.transaction_date >= cutoff)
-    ]
+    recent = [t for t in trades if t.disclosure_date >= cutoff]
     return sorted(recent, key=trade_sort_key)
 
 
@@ -54,17 +50,18 @@ def build_ticker_summary(
     *,
     as_of_date: date,
 ) -> list[TickerSummaryRecord]:
-    """Aggregate valid-ticker activity across rolling 30/90/365-day windows."""
+    """Aggregate valid-ticker activity across strictly-scoped 30/90/365/730-day windows."""
     cutoff_30 = as_of_date - timedelta(days=30)
     cutoff_90 = as_of_date - timedelta(days=90)
     cutoff_365 = as_of_date - timedelta(days=365)
+    cutoff_730 = as_of_date - timedelta(days=730)
 
     by_ticker: dict[str, list[TradeRecord]] = defaultdict(list)
     for trade in trades:
         if trade.ticker_status != TickerStatus.VALID or not trade.ticker:
             continue
         anchor = trade.transaction_date or trade.disclosure_date
-        if anchor < cutoff_365:
+        if anchor < cutoff_730:
             continue
         by_ticker[trade.ticker].append(trade)
 
@@ -85,6 +82,10 @@ def build_ticker_summary(
         buyers_365: set[str] = set()
         sellers_365: set[str] = set()
 
+        buy_730 = sell_730 = 0
+        buy_vol_730 = sell_vol_730 = 0.0
+        pol_730: set[str] = set()
+
         latest_tx: date | None = None
         latest_disc = group[0].disclosure_date
 
@@ -101,18 +102,28 @@ def build_ticker_summary(
             ):
                 latest_tx = t.transaction_date
 
-            # 365-day metrics (all rows in group already satisfy anchor >= cutoff_365)
-            pol_365.add(t.politician_name)
-            if t.is_option:
-                option_count_365 += 1
+            # 730-day metrics (all rows in group satisfy anchor >= cutoff_730)
+            pol_730.add(t.politician_name)
             if is_buy:
-                buy_365 += 1
-                buy_vol_365 += vol
-                buyers_365.add(t.politician_name)
+                buy_730 += 1
+                buy_vol_730 += vol
             elif is_sell:
-                sell_365 += 1
-                sell_vol_365 += vol
-                sellers_365.add(t.politician_name)
+                sell_730 += 1
+                sell_vol_730 += vol
+
+            # 365-day metrics (strictly scoped to trailing 365 days)
+            if anchor >= cutoff_365:
+                pol_365.add(t.politician_name)
+                if t.is_option:
+                    option_count_365 += 1
+                if is_buy:
+                    buy_365 += 1
+                    buy_vol_365 += vol
+                    buyers_365.add(t.politician_name)
+                elif is_sell:
+                    sell_365 += 1
+                    sell_vol_365 += vol
+                    sellers_365.add(t.politician_name)
 
             if anchor >= cutoff_90:
                 pol_90.add(t.politician_name)
@@ -159,10 +170,17 @@ def build_ticker_summary(
                 latest_transaction_date=latest_tx,
                 latest_disclosure_date=latest_disc,
                 as_of_date=as_of_date,
+                trades_730d=buy_730 + sell_730,
+                buy_count_730d=buy_730,
+                sell_count_730d=sell_730,
+                buy_volume_730d=round(buy_vol_730, 2),
+                sell_volume_730d=round(sell_vol_730, 2),
+                net_volume_730d=round(buy_vol_730 - sell_vol_730, 2),
+                unique_politicians_730d=len(pol_730),
             )
         )
 
-    summaries.sort(key=lambda s: (-s.trades_365d, s.ticker))
+    summaries.sort(key=lambda s: (-s.trades_365d, -s.trades_730d, s.ticker))
     return summaries
 
 
@@ -171,7 +189,7 @@ def write_sheets_exports(
     archive_dir: Path,
     recent_export_path: Path,
     ticker_summary_path: Path,
-    lookback_days: int = 365,
+    lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     as_of_date: date | None = None,
 ) -> tuple[int, int]:
     """Rebuild both Google Sheets CSV exports from the yearly archive partitions."""

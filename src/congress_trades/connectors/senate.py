@@ -210,6 +210,10 @@ def _detect_senate_columns(headers: list[str]) -> dict[str, int]:
     return col_map
 
 
+class _RetryableHttpError(RuntimeError):
+    """Raised on HTTP 429/5xx responses so tenacity retries with exponential backoff."""
+
+
 class SenateConnector:
     """Connector for U.S. Senate eFD PTR filings handling CSRF/agreement sessions & HTML tables."""
 
@@ -247,12 +251,20 @@ class SenateConnector:
 
     @retry(
         reraise=True,
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=1, max=8),
-        retry=retry_if_exception_type((httpx.TransportError, httpx.TimeoutException)),
+        stop=stop_after_attempt(4),
+        wait=wait_exponential(multiplier=1, min=1, max=16),
+        retry=retry_if_exception_type(
+            (httpx.TransportError, httpx.TimeoutException, _RetryableHttpError)
+        ),
     )
     def _request(self, method: str, url: str, **kwargs: object) -> httpx.Response:
-        return self._client.request(method, url, **kwargs)  # type: ignore[arg-type]
+        resp = self._client.request(method, url, **kwargs)  # type: ignore[arg-type]
+        if resp.status_code in {429, 500, 502, 503, 504}:
+            retry_after = resp.headers.get("Retry-After", "").strip()
+            if retry_after.isdigit():
+                time.sleep(min(int(retry_after), 15))
+            raise _RetryableHttpError(f"Transient HTTP {resp.status_code} for {url}")
+        return resp
 
     def _ensure_session(self, *, force: bool = False) -> None:
         """Perform the eFD terms-of-use handshake and store the active CSRF token."""
@@ -387,7 +399,7 @@ class SenateConnector:
                     status=FilingStatus.HTTP_ERROR,
                     error_detail=f"HTTP {resp.status_code} fetching {filing.source_url}",
                 )
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, _RetryableHttpError) as exc:
             return FilingParseResult(
                 filing=filing,
                 status=FilingStatus.HTTP_ERROR,

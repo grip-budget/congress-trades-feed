@@ -25,7 +25,7 @@ const DEFAULTS = {
 const FEEDS = [
   {
     key: "trades_12m",
-    name: "Congress Trades (Rolling 12M)",
+    name: "Congress Trades (Rolling Window)",
     repoPath: "data/congress_trades_recent.csv",
     sheetName: "Congress_Trades_12M",
     expectedFirstHeader: "trade_id",
@@ -39,7 +39,10 @@ const FEEDS = [
     sheetName: "Congress_Ticker_Summary",
     expectedFirstHeader: "ticker",
     dateColumns: [23, 24, 25],          // latest_transaction_date, latest_disclosure_date, as_of_date
-    numberColumns: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22],
+    numberColumns: [
+      3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+      26, 27, 28, 29, 30, 31, 32,       // Z-AF: 730-day rolling metrics
+    ],
   },
 ];
 

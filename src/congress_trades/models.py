@@ -100,6 +100,7 @@ TRADE_CSV_COLUMNS: tuple[str, ...] = (
 )
 
 TICKER_SUMMARY_CSV_COLUMNS: tuple[str, ...] = (
+    # Columns A-Y (strictly preserved for backwards compatibility)
     "ticker",
     "asset_type_primary",
     "trades_30d",
@@ -125,6 +126,14 @@ TICKER_SUMMARY_CSV_COLUMNS: tuple[str, ...] = (
     "latest_transaction_date",
     "latest_disclosure_date",
     "as_of_date",
+    # Columns Z-AF (2-year / 730-day rolling metrics)
+    "trades_730d",
+    "buy_count_730d",
+    "sell_count_730d",
+    "buy_volume_730d",
+    "sell_volume_730d",
+    "net_volume_730d",
+    "unique_politicians_730d",
 )
 
 PARSE_ERROR_CSV_COLUMNS: tuple[str, ...] = (
@@ -311,7 +320,7 @@ class TradeRecord(BaseModel):
 
 
 class TickerSummaryRecord(BaseModel):
-    """Per-ticker 30/90/365-day rollup matching TICKER_SUMMARY_CSV_COLUMNS."""
+    """Per-ticker 30/90/365/730-day rollup matching TICKER_SUMMARY_CSV_COLUMNS."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -340,6 +349,13 @@ class TickerSummaryRecord(BaseModel):
     latest_transaction_date: date | None
     latest_disclosure_date: date
     as_of_date: date
+    trades_730d: int = 0
+    buy_count_730d: int = 0
+    sell_count_730d: int = 0
+    buy_volume_730d: float = 0.0
+    sell_volume_730d: float = 0.0
+    net_volume_730d: float = 0.0
+    unique_politicians_730d: int = 0
 
     def to_csv_row(self) -> dict[str, str]:
         return {
@@ -370,6 +386,13 @@ class TickerSummaryRecord(BaseModel):
             ),
             "latest_disclosure_date": self.latest_disclosure_date.isoformat(),
             "as_of_date": self.as_of_date.isoformat(),
+            "trades_730d": str(self.trades_730d),
+            "buy_count_730d": str(self.buy_count_730d),
+            "sell_count_730d": str(self.sell_count_730d),
+            "buy_volume_730d": format_number(self.buy_volume_730d),
+            "sell_volume_730d": format_number(self.sell_volume_730d),
+            "net_volume_730d": format_number(self.net_volume_730d),
+            "unique_politicians_730d": str(self.unique_politicians_730d),
         }
 
 

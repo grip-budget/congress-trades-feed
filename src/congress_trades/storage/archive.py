@@ -80,16 +80,33 @@ def load_all_archive_trades(archive_dir: Path) -> list[TradeRecord]:
 def upsert_archive_trades(
     archive_dir: Path,
     new_trades: Iterable[TradeRecord],
+    *,
+    replaced_filing_keys: set[tuple[Chamber, str]] | None = None,
 ) -> dict[int, int]:
     """Upsert normalized trades into yearly partition CSVs keyed by trade_id."""
     grouped: dict[int, list[TradeRecord]] = defaultdict(list)
     for trade in new_trades:
         grouped[trade.partition_year].append(trade)
 
+    target_years: set[int] = set(grouped.keys())
+    if replaced_filing_keys and archive_dir.exists():
+        for csv_path in archive_dir.glob("trades_*.csv"):
+            suffix = csv_path.stem.removeprefix("trades_")
+            if suffix.isdigit():
+                target_years.add(int(suffix))
+
     written_counts: dict[int, int] = {}
-    for year, trades in sorted(grouped.items()):
+    for year in sorted(target_years):
         partition_path = archive_dir / f"trades_{year}.csv"
-        existing = {rec.trade_id: rec for rec in load_trades_csv(partition_path)}
+        existing_rows = load_trades_csv(partition_path)
+        existing = {
+            rec.trade_id: rec
+            for rec in existing_rows
+            if not replaced_filing_keys or (rec.chamber, rec.filing_id) not in replaced_filing_keys
+        }
+        trades = grouped.get(year, [])
+        if not trades and len(existing) == len(existing_rows):
+            continue
         for trade in trades:
             existing[trade.trade_id] = trade
         ordered = sorted(existing.values(), key=trade_sort_key)

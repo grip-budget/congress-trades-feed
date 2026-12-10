@@ -8,6 +8,15 @@ from pathlib import Path
 
 from congress_trades.models import Chamber, FilingMeta, FilingStateEntry, FilingStatus
 
+# Transient failures (rate limits, 5xx, parser exceptions) auto-retry on the next run.
+TRANSIENT_ERROR_STATUSES: frozenset[FilingStatus] = frozenset(
+    {
+        FilingStatus.HTTP_ERROR,
+        FilingStatus.PARSE_ERROR,
+    }
+)
+
+# Permanent/image-only filings are skipped during daily runs unless explicitly reprocessed.
 RETRYABLE_STATUSES: frozenset[FilingStatus] = frozenset(
     {
         FilingStatus.SCANNED_PDF,
@@ -43,10 +52,12 @@ class StateManifest:
         payload = {
             key: self.entries[key].model_dump(mode="json") for key in sorted(self.entries.keys())
         }
-        self.path.write_text(
+        tmp_path = self.path.with_suffix(f"{self.path.suffix}.tmp")
+        tmp_path.write_text(
             json.dumps(payload, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        tmp_path.replace(self.path)
 
     def get(self, chamber: Chamber, filing_id: str) -> FilingStateEntry | None:
         return self.entries.get(make_state_key(chamber, filing_id))
@@ -58,9 +69,14 @@ class StateManifest:
         *,
         reprocess_errors: bool = False,
         min_parser_version: int | None = None,
+        full_refresh: bool = False,
     ) -> bool:
+        if full_refresh:
+            return True
         existing = self.get(chamber, filing_id)
         if existing is None:
+            return True
+        if existing.status in TRANSIENT_ERROR_STATUSES:
             return True
         if reprocess_errors and existing.status in RETRYABLE_STATUSES:
             return True

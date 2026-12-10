@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import typer
 
-from congress_trades.config import PipelineConfig
+from congress_trades.config import PipelineConfig, overlapping_years
 from congress_trades.connectors.base import SourceConnector
 from congress_trades.connectors.house import HouseConnector
 from congress_trades.connectors.senate import SenateConnector
@@ -23,10 +23,23 @@ app = typer.Typer(
 )
 
 
-def _parse_years(years_raw: str | None) -> list[int]:
+def _parse_years(
+    years_raw: str | None,
+    *,
+    as_of_date: date,
+    lookback_days: int,
+) -> tuple[list[int], date | None]:
+    """Return (target_years, min_disclosure_date).
+
+    When --years is omitted, automatically covers every calendar year overlapping
+    [as_of_date - lookback_days, as_of_date] and restricts downloads to filings
+    disclosed on or after (as_of_date - lookback_days).
+    """
     if not years_raw or not years_raw.strip():
-        current = datetime.now(UTC).year
-        return [current - 1, current]
+        years = overlapping_years(as_of_date, lookback_days)
+        min_disclosure = as_of_date - timedelta(days=lookback_days)
+        return (years, min_disclosure)
+
     parsed: list[int] = []
     for part in years_raw.split(","):
         token = part.strip()
@@ -38,7 +51,7 @@ def _parse_years(years_raw: str | None) -> list[int]:
             parsed.extend(range(min(start_y, end_y), max(start_y, end_y) + 1))
         else:
             parsed.append(int(token))
-    return sorted(set(parsed))
+    return (sorted(set(parsed)), None)
 
 
 @app.command("ingest")
@@ -52,18 +65,28 @@ def ingest_cmd(
         None,
         "--years",
         help=(
-            "Comma-separated years or range (e.g. '2025,2026' or '2024-2026'). "
-            "Defaults to prior+current year."
+            "Explicit comma-separated years or range (e.g. '2024-2026'). "
+            "Defaults to all calendar years overlapping [today - lookback_days, today]."
         ),
     ),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Output data directory."),
     lookback_days: int | None = typer.Option(
-        None, "--lookback-days", help="Rolling window in days for congress_trades_recent.csv."
+        None,
+        "--lookback-days",
+        help=(
+            "Rolling lookback window in days for indexing and congress_trades_recent.csv "
+            "(env: LOOKBACK_DAYS, default: 730)."
+        ),
+    ),
+    full_refresh: bool = typer.Option(
+        False,
+        "--full-refresh",
+        help="Force full re-download and re-parse of all filings in scope (env: FULL_REFRESH).",
     ),
     reprocess_errors: bool = typer.Option(
         False,
         "--reprocess-errors",
-        help="Retry filings previously logged as scanned_pdf/http_error/parse_error.",
+        help="Retry previously skipped scanned_pdf/paper_filing/empty_tables filings.",
     ),
     min_parser_version: int | None = typer.Option(
         None,
@@ -74,6 +97,9 @@ def ingest_cmd(
         None,
         "--max-filings",
         help="Optional cap on number of new filings to process in one run.",
+    ),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Override UTC reference date (YYYY-MM-DD)."
     ),
     refresh_legislators: bool = typer.Option(
         False,
@@ -92,6 +118,8 @@ def ingest_cmd(
         config.data_dir = data_dir
     if lookback_days is not None:
         config.lookback_days = lookback_days
+    if full_refresh:
+        config.full_refresh = True
     if keep_cache:
         config.keep_raw_cache = True
 
@@ -108,7 +136,13 @@ def ingest_cmd(
                 err=True,
             )
 
-    target_years = _parse_years(years)
+    effective_as_of = date.fromisoformat(as_of) if as_of else datetime.now(UTC).date()
+    target_years, min_disclosure_date = _parse_years(
+        years,
+        as_of_date=effective_as_of,
+        lookback_days=config.lookback_days,
+    )
+
     selected = chamber.strip().lower()
     if selected not in {"house", "senate", "all"}:
         raise typer.BadParameter("Supported values for --chamber are: house, senate, all.")
@@ -126,16 +160,20 @@ def ingest_cmd(
             years=target_years,
             reprocess_errors=reprocess_errors,
             min_parser_version=min_parser_version,
+            full_refresh=config.full_refresh,
+            min_disclosure_date=min_disclosure_date,
             max_filings=max_filings,
+            as_of_date=effective_as_of,
         )
 
     typer.echo(
         "Ingest complete | "
-        f"years={target_years} indexed={stats.indexed_filings} "
-        f"skipped={stats.skipped_filings} processed={stats.processed_filings} "
-        f"parsed={stats.parsed_filings} errors={stats.error_filings} "
-        f"new_trades={stats.new_trades} recent_rows={stats.recent_export_rows} "
-        f"summary_tickers={stats.summary_export_rows}"
+        f"lookback_days={config.lookback_days} years={target_years} "
+        f"full_refresh={config.full_refresh} indexed={stats.indexed_filings} "
+        f"out_of_window={stats.out_of_window_filings} skipped={stats.skipped_filings} "
+        f"processed={stats.processed_filings} parsed={stats.parsed_filings} "
+        f"errors={stats.error_filings} new_trades={stats.new_trades} "
+        f"recent_rows={stats.recent_export_rows} summary_tickers={stats.summary_export_rows}"
     )
 
 
@@ -143,7 +181,12 @@ def ingest_cmd(
 def export_cmd(
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Data directory."),
     lookback_days: int | None = typer.Option(
-        None, "--lookback-days", help="Rolling window in days for congress_trades_recent.csv."
+        None,
+        "--lookback-days",
+        help=(
+            "Rolling window in days for congress_trades_recent.csv "
+            "(env: LOOKBACK_DAYS, default: 730)."
+        ),
     ),
     as_of: str | None = typer.Option(
         None, "--as-of", help="Override UTC reference date (YYYY-MM-DD)."
@@ -164,7 +207,10 @@ def export_cmd(
         lookback_days=config.lookback_days,
         as_of_date=as_of_date,
     )
-    typer.echo(f"Exports rebuilt | recent_rows={recent_count} summary_tickers={summary_count}")
+    typer.echo(
+        f"Exports rebuilt | lookback_days={config.lookback_days} "
+        f"recent_rows={recent_count} summary_tickers={summary_count}"
+    )
 
 
 @app.command("refresh-legislators")
