@@ -2,7 +2,8 @@
  * Google Sheets Sync Layer for Public GitHub Repository
  *
  * Fetches strictly formatted UTF-8 CSV exports from GitHub and performs safe,
- * stateless overwrites of dedicated import tabs.
+ * chunked overwrites of dedicated import tabs (avoiding Apps Script's single-call
+ * setValues() payload limit on multi-year 15k+ row feeds).
  *
  * Zero configuration is required — defaults point to
  * grip-budget/congress-trades-feed (main).
@@ -11,7 +12,7 @@
  *   - GITHUB_OWNER  : GitHub username or org (default: "grip-budget")
  *   - GITHUB_REPO   : Repository name (default: "congress-trades-feed")
  *   - GITHUB_BRANCH : Branch name (default: "main")
- *   - SYNC_MODE     : "all" (default) or "summary_only" (lightweight ~30k-cell mode
+ *   - SYNC_MODE     : "all" (default) or "summary_only" (lightweight mode
  *                     ideal for joining into an existing screener workbook)
  */
 
@@ -21,6 +22,10 @@ const DEFAULTS = {
   branch: "main",
   syncMode: "all",
 };
+
+// Keep each setValues() RPC comfortably below Google Sheets' payload/cell ceiling.
+const WRITE_CHUNK_ROWS = 2000;
+const MAX_WRITE_RETRIES = 3;
 
 const FEEDS = [
   {
@@ -60,7 +65,7 @@ function syncAllCongressFeeds() {
 }
 
 /**
- * Convenience entry point that syncs ONLY Congress_Ticker_Summary (~1,200 rows),
+ * Convenience entry point that syncs ONLY Congress_Ticker_Summary,
  * ideal for lightweight XLOOKUP joins inside a larger screener workbook.
  */
 function syncSummaryOnly() {
@@ -161,7 +166,27 @@ function fetchRepoCsv_(cfg, repoPath) {
 }
 
 /**
- * Atomically clears and writes parsed CSV rows to the target sheet.
+ * Runs a SpreadsheetApp write operation with exponential backoff for transient RPC errors.
+ */
+function withSheetsRetry_(label, fn) {
+  for (let attempt = 1; attempt <= MAX_WRITE_RETRIES; attempt++) {
+    try {
+      return fn();
+    } catch (err) {
+      if (attempt === MAX_WRITE_RETRIES) {
+        throw err;
+      }
+      Logger.log(
+        `Transient Sheets error during ${label} (attempt ${attempt}/${MAX_WRITE_RETRIES}): ${err}`
+      );
+      Utilities.sleep(attempt * 1500);
+    }
+  }
+}
+
+/**
+ * Writes parsed CSV rows in chunks to avoid SpreadsheetApp single-call payload limits,
+ * then clears any stale trailing rows/columns from prior larger syncs.
  */
 function writeSheetStatelessly_(ss, feed, rows) {
   let sheet = ss.getSheetByName(feed.sheetName);
@@ -171,9 +196,40 @@ function writeSheetStatelessly_(ss, feed, rows) {
 
   const numRows = rows.length;
   const numCols = rows[0].length;
+  const prevLastRow = sheet.getLastRow();
+  const prevLastCol = sheet.getLastColumn();
 
-  sheet.clearContents();
-  sheet.getRange(1, 1, numRows, numCols).setValues(rows);
+  // Ensure grid capacity up front so chunked setValues() never triggers mid-write expansion stalls.
+  const maxRows = sheet.getMaxRows();
+  if (maxRows < numRows) {
+    sheet.insertRowsAfter(maxRows, numRows - maxRows);
+  }
+  const maxCols = sheet.getMaxColumns();
+  if (maxCols < numCols) {
+    sheet.insertColumnsAfter(maxCols, numCols - maxCols);
+  }
+
+  // Write in 2,000-row chunks (~50k cells/call) with retry and explicit flush.
+  for (let startIdx = 0; startIdx < numRows; startIdx += WRITE_CHUNK_ROWS) {
+    const endIdx = Math.min(startIdx + WRITE_CHUNK_ROWS, numRows);
+    const chunk = rows.slice(startIdx, endIdx);
+    const startRow = startIdx + 1;
+
+    withSheetsRetry_(`${feed.sheetName} rows ${startRow}-${endIdx}`, () => {
+      sheet.getRange(startRow, 1, chunk.length, numCols).setValues(chunk);
+      SpreadsheetApp.flush();
+    });
+  }
+
+  // Clear any leftover cells if the previous sync had more rows or columns.
+  if (prevLastRow > numRows) {
+    const clearCols = Math.max(prevLastCol, numCols);
+    sheet.getRange(numRows + 1, 1, prevLastRow - numRows, clearCols).clearContent();
+  }
+  if (prevLastCol > numCols && numRows > 0) {
+    sheet.getRange(1, numCols + 1, numRows, prevLastCol - numCols).clearContent();
+  }
+
   sheet.setFrozenRows(1);
 
   if (numRows > 1) {
