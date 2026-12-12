@@ -8027,6 +8027,15 @@
     "status": "parsed",
     "trade_count": 1
   },
+  "house:20036867": {
+    "content_sha256": "b5cd3f0c38cf303299c5991af1c15b90ea611a67a70f9e8961171bcab605a5e8",
+    "disclosure_date": "2026-12-10",
+    "filing_year": 2026,
+    "parser_version": 1,
+    "processed_at_utc": "2026-12-12T05:25:45Z",
+    "status": "parsed",
+    "trade_count": 1
+  },
   "house:20036875": {
     "content_sha256": "a2fabd30946afb00c13c2d1e506948d22b6ed39e480b4c78d5e3bdf055213bcc",
     "disclosure_date": "2026-11-24",
@@ -8179,6 +8188,15 @@
     "processed_at_utc": "2026-12-09T04:56:54Z",
     "status": "parsed",
     "trade_count": 3
+  },
+  "house:20038015": {
+    "content_sha256": "b9fd203721dc096526e67ff600448423727ac55694bba12242150a54b84538eb",
+    "disclosure_date": "2026-12-10",
+    "filing_year": 2026,
+    "parser_version": 1,
+    "processed_at_utc": "2026-12-12T05:25:46Z",
+    "status": "parsed",
+    "trade_count": 4
   },
   "house:8220698": {
     "content_sha256": "9ae00dea2070f4f5b19b3939f7993e3a6cd0a2c81e871ec87bf15aedb15219c5",
@@ -9473,6 +9491,15 @@
     "filing_year": 2026,
     "parser_version": 1,
     "processed_at_utc": "2026-12-10T02:37:12Z",
+    "status": "scanned_pdf",
+    "trade_count": 0
+  },
+  "house:9116437": {
+    "content_sha256": "51bce07ca74763bc7ea3d5c1d455fab5991c3948611eeea02d6c415c94e31b73",
+    "disclosure_date": "2026-12-10",
+    "filing_year": 2026,
+    "parser_version": 1,
+    "processed_at_utc": "2026-12-12T05:25:46Z",
     "status": "scanned_pdf",
     "trade_count": 0
   },

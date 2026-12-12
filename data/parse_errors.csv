@@ -1,4 +1,5 @@
 chamber,filing_id,filing_year,politician_name,disclosure_date,error_type,error_detail,page_count,extracted_char_count,source_url,detected_at_utc,fallback_status
+house,9116437,2026,Rohit Khanna,2026-12-10,scanned_pdf,extracted 0 chars across 28 page(s) (28 embedded image(s)),28,0,https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/9116437.pdf,2026-12-12T05:25:46Z,pending
 house,9116425,2026,Tony Wied,2026-12-04,scanned_pdf,extracted 0 chars across 2 page(s) (2 embedded image(s)),2,0,https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/9116425.pdf,2026-12-10T02:37:13Z,pending
 house,9116421,2026,Harold Dallas Rogers,2026-12-03,scanned_pdf,extracted 0 chars across 1 page(s) (1 embedded image(s)),1,0,https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/9116421.pdf,2026-12-10T02:37:13Z,pending
 house,9116422,2026,Harold Dallas Rogers,2026-12-03,scanned_pdf,extracted 0 chars across 1 page(s) (1 embedded image(s)),1,0,https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/9116422.pdf,2026-12-10T02:37:13Z,pending
