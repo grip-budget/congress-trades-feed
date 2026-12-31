@@ -8387,6 +8387,15 @@
     "status": "parsed",
     "trade_count": 1
   },
+  "house:20038123": {
+    "content_sha256": "36c6a5ad53b753199e6ba98ea256f107a817591ea7ed1b65626e950e35a1d159",
+    "disclosure_date": "2026-12-30",
+    "filing_year": 2026,
+    "parser_version": 1,
+    "processed_at_utc": "2026-12-31T19:38:05Z",
+    "status": "parsed",
+    "trade_count": 1
+  },
   "house:8220698": {
     "content_sha256": "9ae00dea2070f4f5b19b3939f7993e3a6cd0a2c81e871ec87bf15aedb15219c5",
     "disclosure_date": "2024-12-12",
